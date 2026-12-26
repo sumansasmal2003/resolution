@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -17,7 +18,7 @@ function getParam(
   return Array.isArray(val) ? val[0] ?? "" : val ?? "";
 }
 
-export default async function EmailActionPage({
+async function EmailActionContent({
   searchParams,
 }: {
   searchParams: SearchParams;
@@ -47,7 +48,12 @@ export default async function EmailActionPage({
     iconBg = "bg-indigo-50 border-indigo-200";
     heading = `Reminders Snoozed (${minutes} mins)`;
     description = `We've paused emails for "${title}" for the next ${minutes} minutes so you can focus undisturbed.`;
-  } else if (status === "expired" || status === "invalid" || status === "not_found" || status === "error") {
+  } else if (
+    status === "expired" ||
+    status === "invalid" ||
+    status === "not_found" ||
+    status === "error"
+  ) {
     icon = <AlertCircle className="h-7 w-7 text-rose-600" />;
     iconBg = "bg-rose-50 border-rose-200";
     heading = status === "expired" ? "Link Expired" : "Action Could Not Complete";
@@ -58,29 +64,45 @@ export default async function EmailActionPage({
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <div
-          className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border ${iconBg}`}
-        >
-          {icon}
-        </div>
-
-        <h1 className="mt-5 text-xl font-bold tracking-tight text-slate-900">
-          {heading}
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          {description}
-        </p>
-
-        <Link
-          href="/"
-          className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Daymark Dashboard
-        </Link>
+    <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <div
+        className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border ${iconBg}`}
+      >
+        {icon}
       </div>
+
+      <h1 className="mt-5 text-xl font-bold tracking-tight text-slate-900">
+        {heading}
+      </h1>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">
+        {description}
+      </p>
+
+      <Link
+        href="/"
+        className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Back to Daymark Dashboard
+      </Link>
+    </div>
+  );
+}
+
+export default function EmailActionPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <Suspense
+        fallback={
+          <div className="h-64 w-full max-w-md animate-pulse rounded-2xl border border-slate-200 bg-white p-8 shadow-sm" />
+        }
+      >
+        <EmailActionContent searchParams={searchParams} />
+      </Suspense>
     </div>
   );
 }
