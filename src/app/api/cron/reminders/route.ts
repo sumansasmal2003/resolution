@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { processDueReminders } from "@/lib/reminderService";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   const authHeader = req.headers.get("authorization");
