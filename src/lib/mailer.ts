@@ -1,11 +1,11 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import type { Resolution } from "@/types/resolution";
 import { getMotivationPrompt, getResolutionStats } from "@/lib/motivation";
 import { signEmailActionToken } from "@/lib/emailTokens";
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
-function getTransporter(): nodemailer.Transporter {
+function getTransporter(): Transporter {
   if (transporter) return transporter;
 
   const host = process.env.SMTP_HOST;
