@@ -17,7 +17,13 @@ export const metadata: Metadata = {
   title: "Daymark — Resolution & Challenge Tracker",
   description:
     "Stay consistent on time-bound resolutions with daily check-ins, visual progress matrices, and milestone motivation.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Daymark",
+  },
 };
+
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

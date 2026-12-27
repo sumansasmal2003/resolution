@@ -66,7 +66,7 @@ export async function POST(req: Request) {
       startTime,
       endTime,
       reminderIntervalMinutes: Number(body.reminderIntervalMinutes) || 30,
-      reminderEnabled: Boolean(email) && body.reminderEnabled !== false,
+      reminderEnabled: body.reminderEnabled !== false,
       timezone: String(body.timezone || "Asia/Kolkata"),
       lastReminderSentAt: null,
       checkIns: new Map(),

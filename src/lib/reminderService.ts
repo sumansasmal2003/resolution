@@ -1,6 +1,8 @@
 import { connectDB } from "@/lib/mongodb";
 import { ResolutionModel, serializeResolution } from "@/models/Resolution";
+import { PushSubscriptionModel } from "@/models/PushSubscription";
 import { sendResolutionReminderEmail } from "@/lib/mailer";
+import { sendResolutionPushNotification } from "@/lib/webpush";
 import { getResolutionDates } from "@/lib/motivation";
 
 function getLocalClock(now: Date, timeZone: string): {
@@ -67,7 +69,6 @@ function getWindowState(
     };
   }
 
-  // Overnight window (e.g., 22:00 -> 06:00)
   const inWindow = currentMinutes >= start || currentMinutes <= end;
   const minutesUntilEnd =
     currentMinutes <= end
@@ -79,7 +80,8 @@ function getWindowState(
 
 export interface ReminderRunSummary {
   checked: number;
-  sent: number;
+  emailsSent: number;
+  pushesSent: number;
   skipped: number;
   errors: string[];
 }
@@ -88,20 +90,29 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
   await connectDB();
 
   const now = new Date();
-  const candidates = await ResolutionModel.find({
-    reminderEnabled: true,
-    email: { $exists: true, $ne: "" },
-  });
+  const [candidates, pushDeviceCount] = await Promise.all([
+    ResolutionModel.find({ reminderEnabled: true }),
+    PushSubscriptionModel.countDocuments(),
+  ]);
 
   const summary: ReminderRunSummary = {
     checked: candidates.length,
-    sent: 0,
+    emailsSent: 0,
+    pushesSent: 0,
     skipped: 0,
     errors: [],
   };
 
   for (const doc of candidates) {
     const resolution = serializeResolution(doc);
+    const hasEmail = Boolean(resolution.email);
+    const hasPush = pushDeviceCount > 0;
+
+    if (!hasEmail && !hasPush) {
+      summary.skipped += 1;
+      continue;
+    }
+
     const { dateKey: todayKey, minutesSinceMidnight } = getLocalClock(
       now,
       resolution.timezone
@@ -113,7 +124,6 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
     );
     const endDate = allDates[allDates.length - 1];
 
-    // Skip if upcoming, expired, already checked in, or currently snoozed
     if (
       todayKey < resolution.startDate ||
       todayKey > endDate ||
@@ -143,7 +153,6 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
         ? (doc.remindersSentTodayCount || 0) + 1
         : 1;
 
-    // Atomically claim the send slot & increment daily escalation count
     const claimed = await ResolutionModel.findOneAndUpdate(
       {
         _id: doc._id,
@@ -175,17 +184,59 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
       continue;
     }
 
-    try {
-      await sendResolutionReminderEmail(serializeResolution(claimed), todayKey, {
-        isTest: false,
-        escalation: {
-          pingNumber: nextPingNumber,
-          minutesUntilEnd,
-        },
-      });
-      summary.sent += 1;
-    } catch (err) {
-      // Roll back on SMTP failure so it retries on the next tick
+    const serializedClaimed = serializeResolution(claimed);
+    const escalation = { pingNumber: nextPingNumber, minutesUntilEnd };
+
+    const [emailResult, pushResult] = await Promise.allSettled([
+      hasEmail
+        ? sendResolutionReminderEmail(serializedClaimed, todayKey, {
+            isTest: false,
+            escalation,
+          })
+        : Promise.resolve(),
+      hasPush
+        ? sendResolutionPushNotification(
+            serializedClaimed,
+            todayKey,
+            escalation
+          )
+        : Promise.resolve({ sent: 0, removed: 0, failed: 0 }),
+    ]);
+
+    let deliveredAny = false;
+
+    if (hasEmail) {
+      if (emailResult.status === "fulfilled") {
+        summary.emailsSent += 1;
+        deliveredAny = true;
+      } else {
+        summary.errors.push(
+          `Email failed (${resolution.email}): ${
+            emailResult.reason instanceof Error
+              ? emailResult.reason.message
+              : "SMTP error"
+          }`
+        );
+      }
+    }
+
+    if (hasPush) {
+      if (pushResult.status === "fulfilled") {
+        summary.pushesSent += pushResult.value.sent;
+        if (pushResult.value.sent > 0) deliveredAny = true;
+      } else {
+        summary.errors.push(
+          `Push failed: ${
+            pushResult.reason instanceof Error
+              ? pushResult.reason.message
+              : "WebPush error"
+          }`
+        );
+      }
+    }
+
+    // Roll back only if neither email nor push succeeded
+    if (!deliveredAny) {
       await ResolutionModel.findByIdAndUpdate(doc._id, {
         $set: {
           lastReminderSentAt: doc.lastReminderSentAt,
@@ -193,11 +244,6 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
           remindersSentTodayCount: doc.remindersSentTodayCount,
         },
       });
-      summary.errors.push(
-        `Failed for ${resolution.email}: ${
-          err instanceof Error ? err.message : "Unknown SMTP error"
-        }`
-      );
     }
   }
 

@@ -1,3 +1,4 @@
+// src/components/ResolutionDashboard.tsx
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import {
 } from "./CreateResolutionModal";
 import { ResolutionCard } from "./ResolutionCard";
 import { CustomSelect } from "./CustomSelect";
+import { PushNotificationButton } from "./PushNotificationButton";
 
 type StatusFilter = "all" | "active" | "upcoming" | "completed";
 type CategoryFilter = "All Categories" | ResolutionCategory;
@@ -49,7 +51,7 @@ const QUICK_TEMPLATES: Omit<
     startTime: "08:00",
     endTime: "21:00",
     reminderIntervalMinutes: 30,
-    reminderEnabled: false,
+    reminderEnabled: true,
   },
   {
     title: "21 Days Morning Bodyweight Routine",
@@ -60,7 +62,7 @@ const QUICK_TEMPLATES: Omit<
     startTime: "06:30",
     endTime: "10:00",
     reminderIntervalMinutes: 30,
-    reminderEnabled: false,
+    reminderEnabled: true,
   },
   {
     title: "14 Days Zero Doomscrolling Before Bed",
@@ -71,7 +73,7 @@ const QUICK_TEMPLATES: Omit<
     startTime: "21:00",
     endTime: "23:00",
     reminderIntervalMinutes: 30,
-    reminderEnabled: false,
+    reminderEnabled: true,
   },
 ];
 
@@ -260,7 +262,7 @@ export function ResolutionDashboard() {
     <div className="min-h-screen bg-slate-50">
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
               <Target className="h-5 w-5" />
@@ -275,14 +277,18 @@ export function ResolutionDashboard() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Resolution</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <PushNotificationButton />
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" />
+              <span className="hidden sm:inline">New Resolution</span>
+              <span className="sm:hidden">New</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -312,7 +318,7 @@ export function ResolutionDashboard() {
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
             Pick a start date and target duration, set your daily active hours,
-            and get timed motivation emails until you check in.
+            and get timed email and push reminders until you check in.
           </p>
 
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -407,8 +413,8 @@ export function ResolutionDashboard() {
                 Start your first time-bound resolution
               </h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Create a custom goal with your start date and email schedule, or
-                launch a quick template below.
+                Create a custom goal with your start date, email, and push
+                schedule, or launch a quick template below.
               </p>
               <button
                 type="button"
