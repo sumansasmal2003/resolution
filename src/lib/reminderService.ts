@@ -1,3 +1,4 @@
+// src/lib/reminderService.ts
 import { connectDB } from "@/lib/mongodb";
 import { ResolutionModel, serializeResolution } from "@/models/Resolution";
 import { PushSubscriptionModel } from "@/models/PushSubscription";
@@ -7,6 +8,7 @@ import { getResolutionDates } from "@/lib/motivation";
 
 function getLocalClock(now: Date, timeZone: string): {
   dateKey: string;
+  timeText: string;
   minutesSinceMidnight: number;
 } {
   let formatter: Intl.DateTimeFormat;
@@ -43,6 +45,7 @@ function getLocalClock(now: Date, timeZone: string): {
 
   return {
     dateKey: `${map.year}-${map.month}-${map.day}`,
+    timeText: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
     minutesSinceMidnight: hour * 60 + minute,
   };
 }
@@ -78,12 +81,21 @@ function getWindowState(
   return { inWindow, minutesUntilEnd: Math.max(minutesUntilEnd, 0) };
 }
 
+export interface ReminderDetail {
+  id: string;
+  title: string;
+  status: "sent" | "skipped" | "failed";
+  reason?: string;
+}
+
 export interface ReminderRunSummary {
   checked: number;
   emailsSent: number;
   pushesSent: number;
+  pushDevices: number;
   skipped: number;
   errors: string[];
+  details: ReminderDetail[];
 }
 
 export async function processDueReminders(): Promise<ReminderRunSummary> {
@@ -99,8 +111,10 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
     checked: candidates.length,
     emailsSent: 0,
     pushesSent: 0,
+    pushDevices: pushDeviceCount,
     skipped: 0,
     errors: [],
+    details: [],
   };
 
   for (const doc of candidates) {
@@ -110,10 +124,16 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
 
     if (!hasEmail && !hasPush) {
       summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: "no_email_and_no_push_devices",
+      });
       continue;
     }
 
-    const { dateKey: todayKey, minutesSinceMidnight } = getLocalClock(
+    const { dateKey: todayKey, timeText, minutesSinceMidnight } = getLocalClock(
       now,
       resolution.timezone
     );
@@ -124,13 +144,47 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
     );
     const endDate = allDates[allDates.length - 1];
 
-    if (
-      todayKey < resolution.startDate ||
-      todayKey > endDate ||
-      Boolean(resolution.checkIns[todayKey]) ||
-      (doc.snoozedUntil && doc.snoozedUntil > now)
-    ) {
+    if (todayKey < resolution.startDate) {
       summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `upcoming_starts_${resolution.startDate}_today_${todayKey}`,
+      });
+      continue;
+    }
+
+    if (todayKey > endDate) {
+      summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `ended_on_${endDate}`,
+      });
+      continue;
+    }
+
+    if (Boolean(resolution.checkIns[todayKey])) {
+      summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `already_checked_in_${todayKey}`,
+      });
+      continue;
+    }
+
+    if (doc.snoozedUntil && doc.snoozedUntil > now) {
+      summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `snoozed_until_${doc.snoozedUntil.toISOString()}`,
+      });
       continue;
     }
 
@@ -142,11 +196,18 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
 
     if (!inWindow) {
       summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `outside_window_now_${timeText}_window_${resolution.startTime}-${resolution.endTime}_${resolution.timezone}`,
+      });
       continue;
     }
 
+    // 60s jitter tolerance for external cron schedulers
     const intervalMs = Math.max(resolution.reminderIntervalMinutes, 5) * 60_000;
-    const cutoff = new Date(now.getTime() - (intervalMs - 30_000));
+    const cutoff = new Date(now.getTime() - (intervalMs - 60_000));
 
     const nextPingNumber =
       doc.remindersSentTodayDate === todayKey
@@ -181,6 +242,12 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
 
     if (!claimed) {
       summary.skipped += 1;
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "skipped",
+        reason: `cooldown_active_last_sent_${doc.lastReminderSentAt?.toISOString() ?? "unknown"}`,
+      });
       continue;
     }
 
@@ -235,7 +302,6 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
       }
     }
 
-    // Roll back only if neither email nor push succeeded
     if (!deliveredAny) {
       await ResolutionModel.findByIdAndUpdate(doc._id, {
         $set: {
@@ -243,6 +309,18 @@ export async function processDueReminders(): Promise<ReminderRunSummary> {
           remindersSentTodayDate: doc.remindersSentTodayDate,
           remindersSentTodayCount: doc.remindersSentTodayCount,
         },
+      });
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "failed",
+        reason: "delivery_failed",
+      });
+    } else {
+      summary.details.push({
+        id: resolution.id,
+        title: resolution.title,
+        status: "sent",
       });
     }
   }
