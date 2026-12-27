@@ -18,7 +18,11 @@ export async function register() {
   globalThis.daymarkReminderTimer = setInterval(async () => {
     try {
       const result = await processDueReminders();
-      if (result.sent > 0 || result.errors.length > 0) {
+      if (
+        result.emailsSent > 0 ||
+        result.pushesSent > 0 ||
+        result.errors.length > 0
+      ) {
         console.log("[Daymark Reminders]", result);
       }
     } catch (err) {
