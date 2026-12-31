@@ -1,5 +1,5 @@
-import { ResolutionDashboard } from "@/components/ResolutionDashboard";
+import { LandingHome } from "@/components/landing/LandingHome";
 
-export default function Home() {
-  return <ResolutionDashboard />;
+export default function HomePage() {
+  return <LandingHome />;
 }
